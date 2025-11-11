@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN      // مشرف/مدير للمتجر
+  CUSTOMER
+}
+
+
+model stores {
+  id               BigInt   @id @default(autoincrement())
+  name             String
+  subdomain        String   @unique
+  brand_primary    String?
+  brand_secondary  String?
+  brand_accent     String?
+  logo_url         String?
+  default_currency String   @db.VarChar(3)
+  created_at       DateTime @default(now())
+
+  users      users[]
+  categories categories[]
+  products   products[]
+  customers  customers[]
+  promotions promotions[]
+  ads        ads[]
+  orders     orders[]
+}
+
+model users {
+  id         BigInt   @id @default(autoincrement())
+  store_id   BigInt
+  phone      String
+  password   String?
+  role       Role       // هنا صرنا نستخدم الـ enum
+  created_at DateTime @default(now())
+
+  store stores @relation(fields: [store_id], references: [id])
+
+@@unique([store_id, phone], name: "store_id_phone")
+}
+
+model otp_codes {
+  id         BigInt   @id @default(autoincrement())
+  phone      String
+  code       String
+  expires_at DateTime
+  used       Boolean  @default(false)
+  created_at DateTime @default(now())
+}
+
+
+model categories {
+  id         BigInt   @id @default(autoincrement())
+  store_id   BigInt
+  name       String
+  slug       String
+  parent_id  BigInt?  @db.BigInt
+  created_at DateTime @default(now())
+
+  store    stores       @relation(fields: [store_id], references: [id])
+  parent   categories?  @relation("CategoryChildren", fields: [parent_id], references: [id])
+  children categories[] @relation("CategoryChildren")
+
+  product_categories   product_categories[]
+  promotion_categories promotion_categories[]
+
+  @@unique([store_id, slug])
+}
+
+model products {
+  id       BigInt  @id @default(autoincrement())
+  store_id BigInt
+  title    String
+  price    Decimal @db.Decimal(12, 2)
+
+  currency   String   @db.VarChar(3)
+  stock      Int
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+
+  store              stores               @relation(fields: [store_id], references: [id])
+  order_items        order_items[]
+  product_categories product_categories[]
+  promotion_products promotion_products[]
+}
+
+model customers {
+  id         BigInt   @id @default(autoincrement())
+  store_id   BigInt
+  phone      String
+  name       String?
+  created_at DateTime @default(now())
+
+  store  stores   @relation(fields: [store_id], references: [id])
+  orders orders[]
+
+@@unique([store_id, phone], name: "store_id_phone")
+}
+
+model orders {
+  id          BigInt  @id @default(autoincrement())
+  store_id    BigInt
+  customer_id BigInt?
+  number      String  @unique
+  status      String
+  subtotal    Decimal @db.Decimal(12, 2)
+  currency    String  @db.VarChar(3)
+  grand_total Decimal @db.Decimal(12, 2)
+
+  billing_address  String?
+  billing_name     String?
+  shipping_name    String?
+  shipping_address String?
+  created_at       DateTime @default(now())
+
+  store           stores            @relation(fields: [store_id], references: [id])
+  customer        customers?        @relation(fields: [customer_id], references: [id])
+  order_items     order_items[]
+  payments        payments[]
+  order_discounts order_discounts[]
+}
+
+model order_items {
+  id         BigInt  @id @default(autoincrement())
+  order_id   BigInt
+  product_id BigInt
+  unit_price Decimal @db.Decimal(12, 2)
+  quantity   Int
+  line_total Decimal @db.Decimal(12, 2)
+
+  order   orders   @relation(fields: [order_id], references: [id])
+  product products @relation(fields: [product_id], references: [id])
+}
+
+model payments {
+  id          BigInt   @id @default(autoincrement())
+  order_id    BigInt
+  amount      Decimal  @db.Decimal(12, 2)
+  currency    String   @db.VarChar(3)
+  status      String
+  transaction String?
+  created_at  DateTime @default(now())
+
+  order orders @relation(fields: [order_id], references: [id])
+}
+
+model promotions {
+  id         BigInt    @id @default(autoincrement())
+  store_id   BigInt
+  name       String
+  code       String?
+  type       String
+  value      Decimal   @db.Decimal(12, 2)
+  applies_to String
+  starts_at  DateTime
+  ends_at    DateTime?
+  active     Boolean   @default(true)
+  created_at DateTime  @default(now())
+
+  store                stores                 @relation(fields: [store_id], references: [id])
+  promotion_products   promotion_products[]
+  promotion_categories promotion_categories[]
+  order_discounts      order_discounts[]
+}
+
+model promotion_products {
+  promotion_id BigInt
+  product_id   BigInt
+
+  promotion promotions @relation(fields: [promotion_id], references: [id])
+  product   products   @relation(fields: [product_id], references: [id])
+
+  @@id([promotion_id, product_id])
+}
+
+model promotion_categories {
+  promotion_id BigInt
+  category_id  BigInt
+
+  promotion promotions @relation(fields: [promotion_id], references: [id])
+  category  categories @relation(fields: [category_id], references: [id])
+
+  @@id([promotion_id, category_id])
+}
+
+model order_discounts {
+  id           BigInt  @id @default(autoincrement())
+  order_id     BigInt
+  promotion_id BigInt?
+  code         String?
+  amount       Decimal @db.Decimal(12, 2)
+
+  order     orders      @relation(fields: [order_id], references: [id])
+  promotion promotions? @relation(fields: [promotion_id], references: [id])
+}
+
+model product_categories {
+  product_id  BigInt
+  category_id BigInt
+
+  product  products   @relation(fields: [product_id], references: [id])
+  category categories @relation(fields: [category_id], references: [id])
+
+  @@id([product_id, category_id])
+}
+model ads {
+  id         BigInt    @id @default(autoincrement())
+  store_id   BigInt
+  title      String
+  text       String?       // بدل body
+  image      String?       // اسم الملف المرفوع
+  link_url   String?       // رابط الإعلان (اختياري)
+  active     Boolean   @default(true)
+  starts_at  DateTime?
+  ends_at    DateTime?
+  priority   Int?
+  created_at DateTime  @default(now())
+
+  store stores @relation(fields: [store_id], references: [id])
+}
